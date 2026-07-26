@@ -7,7 +7,7 @@ metadata:
 spec:
   ports:
     - protocol: TCP
-      port: 8080
+      port: 8180
       targetPort: http
       name: http
   selector:
