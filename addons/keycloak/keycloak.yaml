@@ -26,6 +26,55 @@ spec:
   clusterIP: None
   type: ClusterIP
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm-import
+  labels:
+    app: keycloak
+data:
+  # Imported at startup via `--import-realm` below. Keycloak skips the import if a realm with this
+  # name already exists, so this is safe to leave in place permanently. Recreates the `demo` realm,
+  # the `argocd` OIDC client, and the `testuser` test account -- useful because Postgres here runs on
+  # an emptyDir, so any Postgres pod restart wipes this data and it would otherwise need to be
+  # recreated by hand via the admin REST API every time.
+  # NOTE: contains demo-only secrets in plaintext (committed to this public repo on purpose --
+  # throwaway values, not real credentials). Replace with the ESO addon before this is anything but
+  # a local sandbox.
+  demo-realm.json: |
+    {
+      "realm": "demo",
+      "enabled": true,
+      "clients": [
+        {
+          "clientId": "argocd",
+          "name": "ArgoCD",
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "redirectUris": ["https://localhost:8080/auth/callback"],
+          "webOrigins": ["https://localhost:8080"],
+          "rootUrl": "https://localhost:8080",
+          "secret": "390b58ab8714810ff9fc14a317fe1cad"
+        }
+      ],
+      "users": [
+        {
+          "username": "testuser",
+          "email": "testuser@example.com",
+          "firstName": "Test",
+          "lastName": "User",
+          "enabled": true,
+          "emailVerified": true,
+          "credentials": [
+            {"type": "password", "value": "testpass", "temporary": false}
+          ]
+        }
+      ]
+    }
+---
 apiVersion: apps/v1
 # Use a stateful setup to ensure that for a rolling update Pods are restarted with a rolling strategy one-by-one.
 # This prevents losing in-memory information stored redundantly in two Pods.
@@ -49,7 +98,7 @@ spec:
       containers:
         - name: keycloak
           image: quay.io/keycloak/keycloak:26.7.0
-          args: ["start"]
+          args: ["start", "--import-realm"]
           env:
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               value: "admin"
@@ -124,6 +173,14 @@ spec:
             requests:
               cpu: 500m
               memory: 1700Mi
+          volumeMounts:
+            - name: realm-import
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm-import
+          configMap:
+            name: keycloak-realm-import
 ---
 # This is deployment of PostgreSQL with an ephemeral storage for testing: Once the Pod stops, the data is lost.
 # For a production setup, replace it with a database setup that persists your data.
